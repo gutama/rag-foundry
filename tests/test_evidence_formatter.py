@@ -238,6 +238,18 @@ def test_build_document_entries_bridges_retrieval_models() -> None:
     assert entry.section_path == ("Controls", "Audits")
     assert entry.bounding_boxes == (bbox,)
 
+    # A supplied domain map is authoritative: unmapped chunks are skipped
+    # instead of being labelled with a default (possibly authorized) domain.
+    assert (
+        EvidenceFormatter.build_document_entries(
+            ranked_chunks=[chunk],
+            evidence_items=[ev_item],
+            security_domain_map={},
+            default_security_domain="audit",
+        )
+        == []
+    )
+
 
 def test_mode_specific_prompt_policies_and_decomposition_prompt() -> None:
     """Prompt builders enforce grounding, ADR-0013 distinction, and modes."""

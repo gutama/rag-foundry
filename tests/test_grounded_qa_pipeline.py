@@ -12,7 +12,6 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
-from rag_foundry.citations.models import CitationValidationPolicy
 from rag_foundry.db.models import (
     AssertionRecord,
     Base,
@@ -34,6 +33,7 @@ from rag_foundry.retrieval.security import (
     SecurityAuthorizationError,
     SecurityContext,
 )
+from tests.provenance_helpers import lexical_provenance
 
 
 @pytest_asyncio.fixture
@@ -135,7 +135,11 @@ async def test_grounded_qa_pipeline_standard_mode_and_repro_trace() -> None:
         )
 
     gw, _ = _make_gateway(responder=responder)
-    qa = GroundedQAPipeline(retrieval_pipeline=retrieval, model_gateway=gw)
+    qa = GroundedQAPipeline(
+        retrieval_pipeline=retrieval,
+        model_gateway=gw,
+        **lexical_provenance(lex),
+    )
 
     ctx = SecurityContext(
         user_id="sec-analyst",
@@ -343,7 +347,11 @@ async def test_grounded_qa_fail_closed_parse_acl_and_profile_errors() -> None:
     gw, adapter = _make_gateway(
         responder=lambda _p, _m, _j: "Unstructured plain text without JSON!"
     )
-    qa = GroundedQAPipeline(retrieval_pipeline=retrieval, model_gateway=gw)
+    qa = GroundedQAPipeline(
+        retrieval_pipeline=retrieval,
+        model_gateway=gw,
+        **lexical_provenance(lex),
+    )
 
     # 1. Malformed LLM output -> explicit abstention
     ans = await qa.answer(

@@ -133,7 +133,9 @@ class EvidenceFormatter:
             ranked_chunks: Authorized ranked chunks in retrieval rank order.
             evidence_items: Optional EvidenceItem records providing titles.
             security_domain_map: Optional chunk_id -> security_domain lookup.
-            default_security_domain: Fallback domain when not in map.
+                When given, chunks missing from it are skipped (fail closed)
+                rather than labelled with a default domain.
+            default_security_domain: Domain used only when no map is given.
 
         Returns:
             Ordered list of DOCUMENT_EVIDENCE EvidenceEntry objects.
@@ -144,7 +146,12 @@ class EvidenceFormatter:
         domain_lookup = security_domain_map or {}
         entries: List[EvidenceEntry] = []
 
-        for idx, chunk in enumerate(ranked_chunks, start=1):
+        for chunk in ranked_chunks:
+            if (
+                security_domain_map is not None
+                and chunk.chunk_id not in security_domain_map
+            ):
+                continue
             ev_item = ev_by_chunk.get(chunk.chunk_id)
             doc_title = (
                 ev_item.document_title
@@ -169,7 +176,7 @@ class EvidenceFormatter:
             domain = domain_lookup.get(chunk.chunk_id, default_security_domain)
             entries.append(
                 EvidenceEntry(
-                    evidence_id=f"E{idx}",
+                    evidence_id=f"E{len(entries) + 1}",
                     authority=KnowledgeAuthority.DOCUMENT_EVIDENCE,
                     text=chunk.text,
                     workspace_id=chunk.workspace_id,

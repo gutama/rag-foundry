@@ -2,8 +2,10 @@
 
 import re
 import uuid
+from datetime import datetime, timezone
 from typing import (
     Any,
+    Callable,
     Dict,
     List,
     Optional,
@@ -37,7 +39,7 @@ from rag_foundry.retrieval.security import (
     SecurityContext,
 )
 
-_EXCLUDED_STATUSES = ("rejected", "superseded")
+_EXCLUDED_STATUSES = ("rejected", "superseded", "invalid")
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
 
 
@@ -90,6 +92,22 @@ def _resolve_entity_label(
         if labels[key]:
             return str(labels[key])
     return entity.canonical_uri or str(entity_id)
+
+
+def _as_utc(moment: datetime) -> datetime:
+    """Treat naive datetimes (e.g. from SQLite) as UTC."""
+    if moment.tzinfo is None:
+        return moment.replace(tzinfo=timezone.utc)
+    return moment
+
+
+def _within_validity(row: AssertionRecord, now: datetime) -> bool:
+    """Return True when ``now`` falls inside the assertion's validity window."""
+    if row.valid_from is not None and _as_utc(row.valid_from) > now:
+        return False
+    if row.valid_to is not None and _as_utc(row.valid_to) < now:
+        return False
+    return True
 
 
 def _parse_chunk_uuids(raw_ids: Sequence[Any]) -> Optional[List[uuid.UUID]]:
@@ -164,6 +182,60 @@ async def load_chunk_security_domains(
     return {row[0]: str(row[1]) for row in rows}
 
 
+async def load_current_document_versions(
+    session_or_factory: SessionOrFactory,
+    workspace_id: uuid.UUID,
+    document_version_ids: Sequence[uuid.UUID],
+) -> Set[uuid.UUID]:
+    """Return the given document versions that are still current.
+
+    A version is current when no newer version (by ``created_at``, ties
+    broken by id) of the same logical ``document_id`` exists in the
+    workspace. Versions that are unknown or outside the workspace are never
+    current.
+
+    Args:
+        session_or_factory: Bound AsyncSession or async_sessionmaker factory.
+        workspace_id: Target workspace UUID.
+        document_version_ids: Document version (``documents.id``) UUIDs.
+
+    Returns:
+        Subset of ``document_version_ids`` that are the latest versions.
+    """
+    unique_ids = list(dict.fromkeys(document_version_ids))
+    if not unique_ids:
+        return set()
+    async with acquire_session(session_or_factory) as (session, _dialect):
+        logical_rows = (
+            await session.execute(
+                select(Document.document_id).where(
+                    Document.workspace_id == workspace_id,
+                    Document.id.in_(unique_ids),
+                )
+            )
+        ).all()
+        logical_ids = sorted({row[0] for row in logical_rows}, key=str)
+        if not logical_ids:
+            return set()
+        version_rows = (
+            await session.execute(
+                select(
+                    Document.id, Document.document_id, Document.created_at
+                ).where(
+                    Document.workspace_id == workspace_id,
+                    Document.document_id.in_(logical_ids),
+                )
+            )
+        ).all()
+    latest: Dict[uuid.UUID, Tuple[datetime, str, uuid.UUID]] = {}
+    for version_id, logical_id, created_at in version_rows:
+        key = (_as_utc(created_at), str(version_id), version_id)
+        if logical_id not in latest or key[:2] > latest[logical_id][:2]:
+            latest[logical_id] = key
+    current = {entry[2] for entry in latest.values()}
+    return {vid for vid in unique_ids if vid in current}
+
+
 class AssertionContextLoader:
     """Loads authorized AssertionRecord rows with entity & chunk provenance.
 
@@ -171,12 +243,16 @@ class AssertionContextLoader:
     extracted authority classification:
     - Unauthorized ``workspace_id`` raises ``SecurityAuthorizationError``.
     - Empty ``allowed_security_domains`` fails closed and returns ``[]``.
-    - ``rejected`` and ``superseded`` assertions are always excluded.
+    - ``rejected``, ``superseded`` and ``invalid`` assertions are always
+      excluded, as are assertions outside their ``valid_from``/``valid_to``
+      window.
+    - Only ``approved`` assertions are curated knowledge; curated drafts
+      and validated-but-unapproved rows are extracted candidates.
     - Assertions with ``source_chunk_ids`` are disclosed ONLY when EVERY
       backing chunk resolves within ``workspace_id`` and EVERY backing chunk's
       ``security_domain`` is authorized under ``security_context``.
     - Assertions with empty ``source_chunk_ids`` are disclosed ONLY when they
-      are curated/approved AND ``default_curated_security_domain`` is allowed.
+      are approved AND ``default_curated_security_domain`` is allowed.
     """
 
     def __init__(
@@ -185,6 +261,7 @@ class AssertionContextLoader:
         *,
         default_curated_security_domain: str = "general",
         language: str = "en",
+        clock: Optional[Callable[[], datetime]] = None,
     ) -> None:
         """Initialize the database-backed assertion context loader.
 
@@ -193,10 +270,13 @@ class AssertionContextLoader:
             default_curated_security_domain: Domain required when a steward
                 curated/approved assertion has no backing source chunks.
             language: Preferred entity label language code.
+            clock: Returns the current time for validity-window checks
+                (defaults to UTC now).
         """
         self._session_or_factory = session_or_factory
         self._default_curated_domain = default_curated_security_domain
         self._language = language
+        self._clock = clock or (lambda: datetime.now(timezone.utc))
 
     async def load_assertions(
         self,
@@ -257,10 +337,15 @@ class AssertionContextLoader:
             chunk_id_set: Set[uuid.UUID] = set()
             entity_id_set: Set[uuid.UUID] = set()
 
+            now = _as_utc(self._clock())
             for row in rows:
+                if not _within_validity(row, now):
+                    continue
+                # Only steward-approved assertions are curated knowledge;
+                # curated drafts and validated candidates stay candidates.
                 authority = (
                     KnowledgeAuthority.CURATED
-                    if row.origin == "curated" or row.status == "approved"
+                    if row.status == "approved"
                     else KnowledgeAuthority.EXTRACTED
                 )
                 if (
@@ -381,7 +466,7 @@ class AssertionContextLoader:
                     return None
                 resolved_chunks.append(chunk)
         else:
-            # Provenance-free assertions allowed ONLY if curated/approved
+            # Provenance-free assertions allowed ONLY if approved
             # and caller holds default_curated_security_domain.
             if authority != KnowledgeAuthority.CURATED:
                 return None

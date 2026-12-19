@@ -21,6 +21,7 @@ from rag_foundry.model_gateway.registry import InMemoryModelProfileRegistry
 from rag_foundry.retrieval.lexical import LexicalRecord, LexicalRetriever
 from rag_foundry.retrieval.pipeline import RetrievalPipeline
 from rag_foundry.retrieval.security import SecurityContext
+from tests.provenance_helpers import lexical_provenance
 
 
 @pytest.mark.asyncio
@@ -263,7 +264,11 @@ async def test_decomposed_qa_mode_end_to_end_merge_and_revalidation() -> None:
             "mock": MockDeterministicChatAdapter(responder=smart_responder)
         },
     )
-    qa = GroundedQAPipeline(retrieval_pipeline=retrieval, model_gateway=gw)
+    qa = GroundedQAPipeline(
+        retrieval_pipeline=retrieval,
+        model_gateway=gw,
+        **lexical_provenance(lex),
+    )
 
     sec_ctx = SecurityContext(
         user_id="compliance-analyst",
@@ -329,7 +334,9 @@ async def test_decomposed_qa_mode_end_to_end_merge_and_revalidation() -> None:
         },
     )
     bad_qa = GroundedQAPipeline(
-        retrieval_pipeline=retrieval, model_gateway=bad_gw
+        retrieval_pipeline=retrieval,
+        model_gateway=bad_gw,
+        **lexical_provenance(lex),
     )
     bad_ans = await bad_qa.answer(
         GroundedQARequest(

@@ -71,6 +71,24 @@ class ChatModelAdapter(Protocol):
         ...
 
 
+class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
+    """Turn every redirect into an HTTPError instead of following it."""
+
+    def redirect_request(  # type: ignore[override]
+        self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str
+    ) -> None:
+        """Refuse the redirect; urllib then raises HTTPError for it."""
+        return None
+
+
+_OPENER = urllib.request.build_opener(_RefuseRedirects)
+
+
+def _open(req: urllib.request.Request, timeout: float) -> Any:
+    """Open a request without following redirects."""
+    return _OPENER.open(req, timeout=timeout)
+
+
 def default_http_transport(
     url: str,
     payload: Dict[str, Any],
@@ -89,7 +107,9 @@ def default_http_transport(
         Decoded JSON response dictionary.
 
     Raises:
-        ModelAdapterError: On HTTP, network, timeout, or JSON parsing failure.
+        ModelAdapterError: On HTTP, network, timeout, or JSON parsing
+            failure, or when the endpoint answers with a redirect (the
+            deployment policy only approved the original host).
     """
     body = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
@@ -99,9 +119,14 @@ def default_http_transport(
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _open(req, timeout) as resp:
             raw = resp.read().decode("utf-8")
     except urllib.error.HTTPError as exc:
+        if 300 <= exc.code < 400:
+            raise ModelAdapterError(
+                f"Chat provider answered with a redirect ({exc.code}); "
+                "redirects are refused so requests stay on the approved host."
+            ) from exc
         detail = exc.read().decode("utf-8", errors="replace")
         raise ModelAdapterError(
             f"Chat provider HTTP error ({exc.code}): {detail}"

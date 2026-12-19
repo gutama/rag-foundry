@@ -3,6 +3,7 @@
 import time
 import uuid
 from typing import (
+    AbstractSet,
     Any,
     Awaitable,
     Callable,
@@ -23,6 +24,7 @@ from rag_foundry.generation.context import (
     AssertionContextLoader,
     AssertionContextProvider,
     load_chunk_security_domains,
+    load_current_document_versions,
 )
 from rag_foundry.generation.decomposer import QueryDecomposer
 from rag_foundry.generation.formatter import (
@@ -54,6 +56,10 @@ from rag_foundry.retrieval.security import (
 ChunkDomainResolver = Callable[
     [uuid.UUID, Sequence[uuid.UUID]],
     Awaitable[Mapping[uuid.UUID, str]],
+]
+CurrentVersionResolver = Callable[
+    [uuid.UUID, Sequence[uuid.UUID]],
+    Awaitable[AbstractSet[uuid.UUID]],
 ]
 
 
@@ -147,6 +153,7 @@ class GroundedQAPipeline:
         default_policy: Optional[CitationValidationPolicy] = None,
         chunk_domain_resolver: Optional[ChunkDomainResolver] = None,
         query_decomposer: Optional[QueryDecomposer] = None,
+        current_version_resolver: Optional[CurrentVersionResolver] = None,
     ) -> None:
         """Initialize GroundedQAPipeline with modular governed components.
 
@@ -162,9 +169,30 @@ class GroundedQAPipeline:
             sufficiency_gate: Optional SufficiencyGate instance.
             default_policy: Optional default CitationValidationPolicy.
             chunk_domain_resolver: Optional async callback resolving chunk IDs
-                to security domain names.
+                to security domain names (defaults to a database lookup via
+                ``session_or_factory``). Chunks it cannot resolve are never
+                supplied or cited.
             query_decomposer: Optional QueryDecomposer for decomposed QA mode.
+            current_version_resolver: Optional async callback returning which
+                document versions are current (defaults to a database lookup
+                via ``session_or_factory``). Superseded versions are never
+                supplied or cited.
+
+        Raises:
+            ValueError: If neither ``session_or_factory`` nor the matching
+                resolver is available for chunk domains or document versions
+                (authorization and revision checks would be impossible).
         """
+        if chunk_domain_resolver is None and session_or_factory is None:
+            raise ValueError(
+                "GroundedQAPipeline needs session_or_factory or "
+                "chunk_domain_resolver to authorize chunk security domains."
+            )
+        if current_version_resolver is None and session_or_factory is None:
+            raise ValueError(
+                "GroundedQAPipeline needs session_or_factory or "
+                "current_version_resolver to reject superseded revisions."
+            )
         self._retrieval = retrieval_pipeline
         self._gateway = model_gateway
         self._session_or_factory = session_or_factory
@@ -182,6 +210,7 @@ class GroundedQAPipeline:
         self._gate = sufficiency_gate or SufficiencyGate()
         self._default_policy = default_policy or CitationValidationPolicy()
         self._chunk_domain_resolver = chunk_domain_resolver
+        self._current_version_resolver = current_version_resolver
         self._decomposer = query_decomposer or QueryDecomposer(
             model_gateway=model_gateway
         )
@@ -216,16 +245,77 @@ class GroundedQAPipeline:
         workspace_id: uuid.UUID,
         chunk_ids: Sequence[uuid.UUID],
     ) -> Mapping[uuid.UUID, str]:
-        """Resolve per-chunk security domains when DB/resolver is available."""
+        """Resolve current per-chunk security domains from the store."""
         if not chunk_ids:
             return {}
         if self._chunk_domain_resolver is not None:
             return await self._chunk_domain_resolver(workspace_id, chunk_ids)
-        if self._session_or_factory is not None:
-            return await load_chunk_security_domains(
-                self._session_or_factory, workspace_id, chunk_ids
+        assert self._session_or_factory is not None  # enforced in __init__
+        return await load_chunk_security_domains(
+            self._session_or_factory, workspace_id, chunk_ids
+        )
+
+    async def _resolve_current_versions(
+        self,
+        workspace_id: uuid.UUID,
+        version_ids: Sequence[uuid.UUID],
+    ) -> AbstractSet[uuid.UUID]:
+        """Return which document versions are current in the store."""
+        if not version_ids:
+            return set()
+        if self._current_version_resolver is not None:
+            return await self._current_version_resolver(
+                workspace_id, version_ids
             )
-        return {}
+        assert self._session_or_factory is not None  # enforced in __init__
+        return await load_current_document_versions(
+            self._session_or_factory, workspace_id, version_ids
+        )
+
+    async def _revalidate_evidence(
+        self,
+        workspace_id: uuid.UUID,
+        evidence_map: Mapping[str, EvidenceEntry],
+    ) -> Tuple[Dict[str, EvidenceEntry], AbstractSet[uuid.UUID]]:
+        """Re-read provenance after generation (ADR-0005/ADR-0020).
+
+        Entries backed by a chunk that no longer resolves are removed, so
+        citing them fails validation; the remaining entries carry the
+        chunks' current security domains. Also returns the document versions
+        that are still current.
+        """
+        chunk_ids = list(
+            dict.fromkeys(
+                cid
+                for entry in evidence_map.values()
+                for cid in entry.source_chunk_ids
+            )
+        )
+        domains = await self._resolve_chunk_domains(workspace_id, chunk_ids)
+        refreshed: Dict[str, EvidenceEntry] = {}
+        for handle, entry in evidence_map.items():
+            if not entry.source_chunk_ids:
+                refreshed[handle] = entry
+                continue
+            if any(cid not in domains for cid in entry.source_chunk_ids):
+                continue
+            fresh = tuple(
+                dict.fromkeys(domains[cid] for cid in entry.source_chunk_ids)
+            )
+            refreshed[handle] = entry.model_copy(
+                update={"security_domain": fresh[0], "security_domains": fresh}
+            )
+        version_ids = list(
+            dict.fromkeys(
+                entry.document_version_id
+                for entry in refreshed.values()
+                if entry.document_version_id is not None
+            )
+        )
+        current = await self._resolve_current_versions(
+            workspace_id, version_ids
+        )
+        return refreshed, current
 
     async def _gather_authorized_evidence(
         self,
@@ -263,12 +353,33 @@ class GroundedQAPipeline:
         domain_map = await self._resolve_chunk_domains(
             request.workspace_id, chunk_ids
         )
-        default_domain = effective_domains[0]
+        current_versions = await self._resolve_current_versions(
+            request.workspace_id,
+            list(
+                dict.fromkeys(
+                    ch.document_version_id
+                    for ch in retrieval_result.ranked_chunks
+                )
+            ),
+        )
+        allowed = set(effective_domains)
+        # Fail closed: a chunk is supplied only when retrieval did not
+        # abstain (abstained results still carry their below-threshold
+        # chunks), its domain resolves and is authorized, and its document
+        # version is still current.
+        authorized_chunks = [
+            ch
+            for ch in retrieval_result.ranked_chunks
+            if not retrieval_result.is_abstained
+            and ch.chunk_id in domain_map
+            and domain_map[ch.chunk_id] in allowed
+            and security_context.can_access_domain(domain_map[ch.chunk_id])
+            and ch.document_version_id in current_versions
+        ]
         doc_entries = EvidenceFormatter.build_document_entries(
-            ranked_chunks=retrieval_result.ranked_chunks,
+            ranked_chunks=authorized_chunks,
             evidence_items=retrieval_result.evidence_items,
             security_domain_map=domain_map,
-            default_security_domain=default_domain,
         )
 
         assertion_entries: List[EvidenceEntry] = []
@@ -357,12 +468,20 @@ class GroundedQAPipeline:
                 parse_error=str(exc),
             )
 
+        # Revalidate against the store, not the pre-generation snapshot:
+        # access or revisions may have changed while the model ran.
+        evidence_map, current_versions = await self._revalidate_evidence(
+            request.workspace_id, formatted.evidence_map
+        )
+        active_versions = set(current_versions)
+        if request.active_document_version_ids is not None:
+            active_versions &= set(request.active_document_version_ids)
         report = self._validator.validate(
             payload=payload,
-            evidence_map=formatted.evidence_map,
+            evidence_map=evidence_map,
             security_context=security_context,
             policy=policy,
-            active_document_version_ids=request.active_document_version_ids,
+            active_document_version_ids=active_versions,
             superseded_document_version_ids=(
                 request.superseded_document_version_ids
             ),
@@ -371,7 +490,7 @@ class GroundedQAPipeline:
         return self._gate.evaluate(
             payload=payload,
             report=report,
-            evidence_map=formatted.evidence_map,
+            evidence_map=evidence_map,
             policy=policy,
             qa_mode=mode,
             semantic_profile_id=request.semantic_profile_id,
@@ -568,9 +687,6 @@ class GroundedQAPipeline:
                     effective_domains=effective_domains,
                 )
             )
-            merged_docs.extend(sub_docs)
-            merged_assertions.extend(sub_assertions)
-
             sub_fmt = self._formatter.format(
                 document_entries=sub_docs,
                 assertion_entries=sub_assertions,
@@ -601,6 +717,11 @@ class GroundedQAPipeline:
                     f"{idx}. {sub_q} -> No sufficient authorized evidence."
                 )
                 continue
+
+            # Merge only evidence of sub-questions that passed retrieval
+            # gating, so abstained sub-retrievals never reach synthesis.
+            merged_docs.extend(sub_docs)
+            merged_assertions.extend(sub_assertions)
 
             sub_ans = await self._generate_and_validate(
                 question=sub_q,
