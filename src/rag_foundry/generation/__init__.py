@@ -5,6 +5,12 @@ profiles), ADR-0013 (curated versus extracted knowledge) and ADR-0020
 (citation validation, terminology consistency and abstention).
 """
 
+from rag_foundry.generation.sufficiency import (
+    SufficiencyGate,
+    SufficiencyPolicy,
+    SufficiencyResult,
+    UNSUPPORTED_PREFIX,
+)
 from rag_foundry.generation.terminology import (
     TermEntry,
     TerminologyConsistencyChecker,
@@ -145,6 +151,9 @@ __all__ = [
     "scripted_provider_factory",
     "ScriptedChatProvider",
     "StructuredAnswerParser",
+    "SufficiencyGate",
+    "SufficiencyPolicy",
+    "SufficiencyResult",
     "SupportScorer",
     "TermEntry",
     "TerminologyConsistencyChecker",
@@ -153,4 +162,5 @@ __all__ = [
     "TerminologyReport",
     "TerminologyVocabulary",
     "UnapprovedModelProfileError",
+    "UNSUPPORTED_PREFIX",
 ]
