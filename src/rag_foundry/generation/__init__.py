@@ -5,6 +5,15 @@ profiles), ADR-0013 (curated versus extracted knowledge) and ADR-0020
 (citation validation, terminology consistency and abstention).
 """
 
+from rag_foundry.generation.formatting import (
+    ANSWER_JSON_SCHEMA,
+    DEFAULT_SYSTEM_INSTRUCTIONS,
+    EvidenceFormatter,
+    EvidencePacket,
+    EvidenceRecord,
+    PromptPolicy,
+    assertion_origin,
+)
 from rag_foundry.generation.answers import (
     ABSTENTION_MESSAGE,
     AnswerClaim,
@@ -57,18 +66,24 @@ from rag_foundry.generation.profiles import (
 __all__ = [
     "ABSTENTION_MESSAGE",
     "ALLOWED_OVERRIDE_KEYS",
+    "ANSWER_JSON_SCHEMA",
     "AnswerClaim",
     "AnswerDecision",
+    "assertion_origin",
     "ChatMessage",
     "ChatProvider",
     "ClaimStatus",
     "classify_endpoint",
     "DataHandlingClass",
     "DataHandlingNotPermittedError",
+    "DEFAULT_SYSTEM_INSTRUCTIONS",
     "DeploymentClass",
     "DeploymentPolicy",
     "DraftAnswer",
     "EndpointDeploymentMismatchError",
+    "EvidenceFormatter",
+    "EvidencePacket",
+    "EvidenceRecord",
     "GenerationRequest",
     "GenerationResponse",
     "GroundedAnswer",
@@ -88,6 +103,7 @@ __all__ = [
     "ORIGIN_LABELS",
     "ProfileLifecycleError",
     "ProfileStatus",
+    "PromptPolicy",
     "ProviderFactory",
     "ProviderNotRegisteredError",
     "ProviderResponse",
