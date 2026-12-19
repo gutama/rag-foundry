@@ -5,6 +5,21 @@ profiles), ADR-0013 (curated versus extracted knowledge) and ADR-0020
 (citation validation, terminology consistency and abstention).
 """
 
+from rag_foundry.generation.gateway import (
+    ALLOWED_OVERRIDE_KEYS,
+    ChatMessage,
+    ChatProvider,
+    DataHandlingNotPermittedError,
+    GenerationRequest,
+    GenerationResponse,
+    ModelGateway,
+    ModelGatewayError,
+    ModelInvocationError,
+    ModelInvocationRecord,
+    ProviderFactory,
+    ProviderNotRegisteredError,
+    ProviderResponse,
+)
 from rag_foundry.generation.profiles import (
     DataHandlingClass,
     DeploymentClass,
@@ -22,6 +37,19 @@ from rag_foundry.generation.profiles import (
 )
 
 __all__ = [
+    "ALLOWED_OVERRIDE_KEYS",
+    "ChatMessage",
+    "ChatProvider",
+    "DataHandlingNotPermittedError",
+    "GenerationRequest",
+    "GenerationResponse",
+    "ModelGateway",
+    "ModelGatewayError",
+    "ModelInvocationError",
+    "ModelInvocationRecord",
+    "ProviderFactory",
+    "ProviderNotRegisteredError",
+    "ProviderResponse",
     "DataHandlingClass",
     "DeploymentClass",
     "DeploymentPolicy",
