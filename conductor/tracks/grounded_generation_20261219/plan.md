@@ -31,9 +31,9 @@
 
 ## Phase 3: Citation Validation, Terminology Consistency & Sufficiency (ADR-0020)
 
-- [ ] Task: Implement `CitationValidator` with authorization revalidation and revision checks
-  - [ ] Write failing tests in `tests/test_citation_validator.py` covering unsupplied ids, unauthorized workspace/domain evidence, superseded document revisions, unresolvable source locations, lexical support scoring, curated-claim-citing-extracted-evidence rejection, and an in-memory plus DB-backed `EvidenceResolver`
-  - [ ] Implement `src/rag_foundry/generation/citations.py`
+- [x] Task: Implement `CitationValidator` with authorization revalidation and revision checks 2422352
+  - [x] Write failing tests in `tests/test_citation_validator.py` covering unsupplied ids, unauthorized workspace/domain evidence, superseded document revisions, unresolvable source locations, lexical support scoring, curated-claim-citing-extracted-evidence rejection, and an in-memory plus DB-backed `EvidenceResolver`
+  - [x] Implement `src/rag_foundry/generation/citations.py`
 - [ ] Task: Implement `TerminologyConsistencyChecker`
   - [ ] Write failing tests in `tests/test_terminology_consistency.py` covering SKOS alt-label to pref-label correction, deprecated concept detection, entity alias normalisation, word-boundary matching, and `correct`/`flag`/`reject` policies
   - [ ] Implement `src/rag_foundry/generation/terminology.py`
