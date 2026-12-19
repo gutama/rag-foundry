@@ -2,10 +2,10 @@
 
 ## Phase 1: Model Gateway & Approved Profiles (ADR-0006)
 
-- [ ] Task: Build `ModelProfile`, `ModelProfileRegistry` and `DeploymentPolicy`
-  - [ ] Write failing tests in `tests/test_model_profiles.py` covering profile validation (task, provider, model, revision, inference settings, data-handling class, deployment class), approved/draft/retired lifecycle, fail-closed resolution of unknown/unapproved profiles, task mismatch refusal, and remote profiles refused unless the deployment policy allows remote use
-  - [ ] Implement `src/rag_foundry/generation/__init__.py` and `src/rag_foundry/generation/profiles.py`
-  - [ ] Refactor and verify >80% coverage
+- [x] Task: Build `ModelProfile`, `ModelProfileRegistry` and `DeploymentPolicy` 97474bf
+  - [x] Write failing tests in `tests/test_model_profiles.py` covering profile validation (task, provider, model, revision, inference settings, data-handling class, deployment class), approved/draft/retired lifecycle, fail-closed resolution of unknown/unapproved profiles, task mismatch refusal, and remote profiles refused unless the deployment policy allows remote use
+  - [x] Implement `src/rag_foundry/generation/__init__.py` and `src/rag_foundry/generation/profiles.py`
+  - [x] Refactor and verify >80% coverage
 - [ ] Task: Implement `ModelGateway`, chat provider protocol and invocation records
   - [ ] Write failing tests in `tests/test_model_gateway.py` covering provider construction only via registered factories, fail-closed unapproved profiles, no fallback between profiles, profile inference settings merged under request overrides, `ModelInvocationRecord` contents (profile id/version, provider, model, revision, latency, token usage), and async offload of blocking providers
   - [ ] Implement `src/rag_foundry/generation/gateway.py`
