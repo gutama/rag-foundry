@@ -16,7 +16,7 @@
   - [x] Refactor and verify >80% coverage
 - [x] Task: Phase Verification & Checkpoint (Refer to workflow.md)
 
-## Phase 2: Structured Answer Schema, Evidence Formatting & Parsing
+## Phase 2: Structured Answer Schema, Evidence Formatting & Parsing [checkpoint: b5111dd]
 
 - [x] Task: Define `AnswerClaim` / `GroundedAnswer` schema with knowledge-origin labels 14a7186
   - [x] Write failing tests in `tests/test_answer_schema.py` for the §15.2 output contract, origin labels (`document`, `curated`, `extracted`), claim validation status, immutability, and JSON round-trip
@@ -27,7 +27,7 @@
 - [x] Task: Implement `StructuredAnswerParser` b5111dd
   - [x] Write failing tests in `tests/test_answer_parser.py` covering strict JSON, fenced JSON, missing/extra fields, non-list evidence ids, empty claims, and typed `AnswerParseError` on malformed output
   - [x] Implement `src/rag_foundry/generation/parsing.py`
-- [ ] Task: Phase Verification & Checkpoint (Refer to workflow.md)
+- [x] Task: Phase Verification & Checkpoint (Refer to workflow.md)
 
 ## Phase 3: Citation Validation, Terminology Consistency & Sufficiency (ADR-0020)
 
