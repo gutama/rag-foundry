@@ -17,6 +17,7 @@ abstentions. The trace records the semantic profile, model invocations,
 supplied and cited evidence, and every validation decision.
 """
 
+import json
 import time
 import uuid
 from datetime import datetime, timezone
@@ -33,7 +34,7 @@ from typing import (
 from pydantic import BaseModel, ConfigDict, Field
 
 from rag_foundry.assertions.models import SemanticAssertion
-from rag_foundry.generation.answers import GroundedAnswer
+from rag_foundry.generation.answers import AnswerClaim, GroundedAnswer
 from rag_foundry.generation.citations import (
     CitationIssue,
     CitationReport,
@@ -41,6 +42,7 @@ from rag_foundry.generation.citations import (
 )
 from rag_foundry.generation.formatting import EvidenceFormatter, EvidencePacket
 from rag_foundry.generation.gateway import (
+    ChatMessage,
     GenerationRequest,
     ModelGateway,
     ModelInvocationRecord,
@@ -59,6 +61,9 @@ from rag_foundry.generation.terminology import (
     TerminologyFinding,
 )
 from rag_foundry.retrieval.models import (
+    AbstentionResult,
+    EvidenceItem,
+    RankedChunk,
     RetrievalFilter,
     RetrievalQuery,
     RetrievalResult,
@@ -66,12 +71,25 @@ from rag_foundry.retrieval.models import (
 from rag_foundry.retrieval.pipeline import RetrievalPipeline
 from rag_foundry.retrieval.security import SecurityContext
 
-SUPPORTED_MODES: Tuple[str, ...] = ("standard",)
+SUPPORTED_MODES: Tuple[str, ...] = (
+    "standard",
+    "curated_knowledge",
+    "decomposed",
+)
 
 PARSE_FAILURE_REASON = (
     "The model output could not be validated against the answer schema."
 )
 NO_EVIDENCE_REASON = "No authorized evidence was available to answer."
+NOT_CURATED_NOTE = (
+    "curated_knowledge mode requires a citation to curated knowledge"
+)
+DECOMPOSITION_INSTRUCTIONS = (
+    "Split the user's question into the smallest set of self-contained "
+    "sub-questions that together answer it. Do not answer them. Respond "
+    'with JSON only: {"sub_questions": ["...", "..."]}. A simple question '
+    "is returned unchanged as the only sub-question."
+)
 
 
 class GenerationTrace(BaseModel):
@@ -88,6 +106,7 @@ class GenerationTrace(BaseModel):
     user_id: str
     semantic_profile_id: uuid.UUID
     sub_questions: Tuple[str, ...] = ()
+    decomposition_error: Optional[str] = None
     model_invocations: Tuple[ModelInvocationRecord, ...] = ()
     supplied_evidence_ids: Tuple[str, ...] = ()
     supplied_chunk_ids: Tuple[uuid.UUID, ...] = ()
@@ -128,6 +147,7 @@ class GroundedGenerationService:
         terminology_checker: Optional[TerminologyConsistencyChecker] = None,
         sufficiency_gate: Optional[SufficiencyGate] = None,
         top_k: int = 8,
+        max_sub_questions: int = 4,
     ) -> None:
         """Initialize the service.
 
@@ -141,8 +161,15 @@ class GroundedGenerationService:
             parser: Structured answer parser.
             terminology_checker: Optional terminology checker.
             sufficiency_gate: Sufficiency gate.
-            top_k: Chunks retrieved per question.
+            top_k: Chunks retrieved per question (and per sub-question).
+            max_sub_questions: Upper bound on sub-questions in decomposed
+                mode.
+
+        Raises:
+            ValueError: If max_sub_questions is below 1.
         """
+        if max_sub_questions < 1:
+            raise ValueError("max_sub_questions must be at least 1")
         self.gateway = gateway
         self.retrieval_pipeline = retrieval_pipeline
         self.citation_validator = citation_validator
@@ -153,6 +180,7 @@ class GroundedGenerationService:
         self.terminology_checker = terminology_checker
         self.sufficiency_gate = sufficiency_gate or SufficiencyGate()
         self.top_k = top_k
+        self.max_sub_questions = max_sub_questions
 
     async def _retrieve(
         self,
@@ -234,19 +262,43 @@ class GroundedGenerationService:
         start = time.perf_counter()
         question = question.strip()
 
-        retrieval = await self._retrieve(
-            question, retrieval_filter, security_context, min_relevance_score
-        )
         authorized_assertions = [
             a
             for a in assertions
             if security_context.can_access_workspace(a.workspace_id)
         ]
+        sub_questions: Tuple[str, ...] = ()
+        decomposition_error: Optional[str] = None
+        prior: List[ModelInvocationRecord] = []
+        prompt_question: Optional[str] = None
+        if mode == "decomposed":
+            (
+                sub_questions,
+                decomposition_error,
+                invocation,
+            ) = await self._decompose(question, data_classification)
+            prior.append(invocation)
+            retrieval = await self._retrieve_many(
+                question,
+                sub_questions,
+                retrieval_filter,
+                security_context,
+                min_relevance_score,
+            )
+            prompt_question = _synthesis_question(question, sub_questions)
+        else:
+            retrieval = await self._retrieve(
+                question,
+                retrieval_filter,
+                security_context,
+                min_relevance_score,
+            )
         packet = self.formatter.from_retrieval(
             retrieval,
             semantic_profile_id,
             assertions=authorized_assertions,
             labels=labels,
+            curated_only=mode == "curated_knowledge",
         )
         return await self._generate(
             question=question,
@@ -257,6 +309,106 @@ class GroundedGenerationService:
             semantic_profile_id=semantic_profile_id,
             data_classification=data_classification,
             start=start,
+            sub_questions=sub_questions,
+            prior_invocations=prior,
+            prompt_question=prompt_question,
+            decomposition_error=decomposition_error,
+        )
+
+    async def _decompose(
+        self, question: str, data_classification: DataHandlingClass
+    ) -> Tuple[Tuple[str, ...], Optional[str], ModelInvocationRecord]:
+        """Ask the model for sub-questions; fall back to the question.
+
+        Returns:
+            Sub-questions, the decomposition error (if the output was
+            unusable and the original question is used instead) and the
+            invocation record.
+        """
+        messages = [
+            ChatMessage(role="system", content=DECOMPOSITION_INSTRUCTIONS),
+            ChatMessage(role="user", content=f"Question: {question}"),
+        ]
+        content, invocation = await self._invoke(messages, data_classification)
+        try:
+            parsed = _parse_sub_questions(content, self.max_sub_questions)
+        except ValueError as exc:
+            return (question,), str(exc), invocation
+        return parsed, None, invocation
+
+    async def _retrieve_many(
+        self,
+        question: str,
+        sub_questions: Sequence[str],
+        retrieval_filter: RetrievalFilter,
+        security_context: SecurityContext,
+        min_relevance_score: float,
+    ) -> RetrievalResult:
+        """Retrieve per sub-question and merge the results.
+
+        Chunks are merged round-robin by rank and deduplicated. Results of
+        sub-questions whose retrieval abstained are not merged, so
+        below-threshold evidence never reaches the synthesis prompt.
+        """
+        results: List[RetrievalResult] = []
+        for sub_question in sub_questions:
+            results.append(
+                await self._retrieve(
+                    sub_question,
+                    retrieval_filter,
+                    security_context,
+                    min_relevance_score,
+                )
+            )
+        usable = [r for r in results if not r.abstention.abstained]
+        chunks: List[RankedChunk] = []
+        items: List[EvidenceItem] = []
+        seen_chunks: set = set()
+        seen_items: set = set()
+        depth = max((len(r.ranked_chunks) for r in usable), default=0)
+        for rank in range(depth):
+            for result in usable:
+                if rank < len(result.ranked_chunks):
+                    chunk = result.ranked_chunks[rank]
+                    if chunk.chunk_id not in seen_chunks:
+                        seen_chunks.add(chunk.chunk_id)
+                        chunks.append(chunk)
+        depth = max((len(r.evidence_items) for r in usable), default=0)
+        for rank in range(depth):
+            for result in usable:
+                if rank < len(result.evidence_items):
+                    item = result.evidence_items[rank]
+                    if item.chunk_id not in seen_items:
+                        seen_items.add(item.chunk_id)
+                        items.append(item)
+        abstention = AbstentionResult()
+        if not chunks:
+            reasons = [
+                r.abstention.reason
+                for r in results
+                if r.abstention.abstained and r.abstention.reason
+            ]
+            abstention = AbstentionResult(
+                abstained=True,
+                reason=reasons[0] if reasons else NO_EVIDENCE_REASON,
+                threshold=min_relevance_score,
+            )
+        metrics = {
+            "sub_queries": [
+                {
+                    "question": sub_question,
+                    "abstained": result.abstention.abstained,
+                    "metrics": dict(result.execution_metrics),
+                }
+                for sub_question, result in zip(sub_questions, results)
+            ]
+        }
+        return RetrievalResult(
+            query_text=question,
+            ranked_chunks=chunks,
+            evidence_items=items,
+            abstention=abstention,
+            execution_metrics=metrics,
         )
 
     async def _generate(
@@ -272,6 +424,7 @@ class GroundedGenerationService:
         sub_questions: Sequence[str] = (),
         prior_invocations: Sequence[ModelInvocationRecord] = (),
         prompt_question: Optional[str] = None,
+        decomposition_error: Optional[str] = None,
     ) -> GroundedGenerationResult:
         """Generate, validate and gate an answer over a packet."""
         invocations: List[ModelInvocationRecord] = list(prior_invocations)
@@ -281,6 +434,7 @@ class GroundedGenerationService:
             "user_id": security_context.user_id,
             "semantic_profile_id": semantic_profile_id,
             "sub_questions": tuple(sub_questions),
+            "decomposition_error": decomposition_error,
             "supplied_evidence_ids": packet.ids,
             "supplied_chunk_ids": tuple(
                 r.chunk_id for r in packet.records if r.chunk_id is not None
@@ -338,6 +492,8 @@ class GroundedGenerationService:
             draft.claims, packet, security_context
         )
         answer_text, claims = draft.answer, list(report.claims)
+        if mode == "curated_knowledge":
+            claims = _require_curated_citations(claims, packet)
         findings: Tuple[TerminologyFinding, ...] = ()
         if self.terminology_checker is not None:
             terminology = self.terminology_checker.check(answer_text, claims)
@@ -367,3 +523,67 @@ class GroundedGenerationService:
             terminology_findings=findings,
             sufficiency=sufficiency,
         )
+
+
+def _parse_sub_questions(content: str, limit: int) -> Tuple[str, ...]:
+    """Parse and bound the decomposition output.
+
+    Raises:
+        ValueError: If the output is not ``{"sub_questions": [str, ...]}``
+            with at least one non-blank entry.
+    """
+    try:
+        data = json.loads(content)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"decomposition is not valid JSON: {exc}") from exc
+    if not isinstance(data, dict) or not isinstance(
+        data.get("sub_questions"), list
+    ):
+        raise ValueError("decomposition must be an object with a list")
+    seen: set = set()
+    questions: List[str] = []
+    for entry in data["sub_questions"]:
+        if not isinstance(entry, str):
+            raise ValueError("sub_questions entries must be strings")
+        text = " ".join(entry.split())
+        key = text.casefold()
+        if text and key not in seen:
+            seen.add(key)
+            questions.append(text)
+    if not questions:
+        raise ValueError("decomposition returned no sub-questions")
+    return tuple(questions[:limit])
+
+
+def _synthesis_question(question: str, sub_questions: Sequence[str]) -> str:
+    """Build the synthesis prompt question from its sub-questions."""
+    numbered = "\n".join(
+        f"{index}. {sub}" for index, sub in enumerate(sub_questions, start=1)
+    )
+    return (
+        f"{question}\n\nAnswer it by addressing these sub-questions:\n"
+        f"{numbered}"
+    )
+
+
+def _require_curated_citations(
+    claims: Sequence[AnswerClaim], packet: EvidencePacket
+) -> List[AnswerClaim]:
+    """Mark claims that cite no curated record as unsupported."""
+    curated_ids = {r.evidence_id for r in packet.records if r.origin == "curated"}
+    checked: List[AnswerClaim] = []
+    for claim in claims:
+        if curated_ids.intersection(claim.evidence_ids):
+            checked.append(claim)
+            continue
+        status = "unsupported" if claim.status == "supported" else claim.status
+        checked.append(
+            claim.model_copy(
+                update={
+                    "status": status,
+                    "validation_notes": claim.validation_notes
+                    + (NOT_CURATED_NOTE,),
+                }
+            )
+        )
+    return checked
