@@ -29,7 +29,7 @@
   - [x] Implement `src/rag_foundry/generation/parsing.py`
 - [x] Task: Phase Verification & Checkpoint (Refer to workflow.md)
 
-## Phase 3: Citation Validation, Terminology Consistency & Sufficiency (ADR-0020)
+## Phase 3: Citation Validation, Terminology Consistency & Sufficiency (ADR-0020) [checkpoint: eccaa5e]
 
 - [x] Task: Implement `CitationValidator` with authorization revalidation and revision checks 2422352
   - [x] Write failing tests in `tests/test_citation_validator.py` covering unsupplied ids, unauthorized workspace/domain evidence, superseded document revisions, unresolvable source locations, lexical support scoring, curated-claim-citing-extracted-evidence rejection, and an in-memory plus DB-backed `EvidenceResolver`
@@ -40,7 +40,7 @@
 - [x] Task: Implement `SufficiencyGate` and abstention rules eccaa5e
   - [x] Write failing tests in `tests/test_sufficiency_gate.py` covering retrieval abstention pass-through, supported-claim ratio and evidence count thresholds, `answer`/`answer_with_warning`/`abstain` outcomes, and limitations text for unsupported portions
   - [x] Implement `src/rag_foundry/generation/sufficiency.py`
-- [ ] Task: Phase Verification & Checkpoint (Refer to workflow.md)
+- [x] Task: Phase Verification & Checkpoint (Refer to workflow.md)
 
 ## Phase 4: Grounded Generation Service, QA Modes & Exit-Criteria Suite
 
