@@ -2,8 +2,10 @@
 
 import re
 import uuid
+from datetime import datetime, timezone
 from typing import (
     Any,
+    Callable,
     Dict,
     List,
     Optional,
@@ -37,7 +39,7 @@ from rag_foundry.retrieval.security import (
     SecurityContext,
 )
 
-_EXCLUDED_STATUSES = ("rejected", "superseded")
+_EXCLUDED_STATUSES = ("rejected", "superseded", "invalid")
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
 
 
@@ -90,6 +92,22 @@ def _resolve_entity_label(
         if labels[key]:
             return str(labels[key])
     return entity.canonical_uri or str(entity_id)
+
+
+def _as_utc(moment: datetime) -> datetime:
+    """Treat naive datetimes (e.g. from SQLite) as UTC."""
+    if moment.tzinfo is None:
+        return moment.replace(tzinfo=timezone.utc)
+    return moment
+
+
+def _within_validity(row: AssertionRecord, now: datetime) -> bool:
+    """Return True when ``now`` falls inside the assertion's validity window."""
+    if row.valid_from is not None and _as_utc(row.valid_from) > now:
+        return False
+    if row.valid_to is not None and _as_utc(row.valid_to) < now:
+        return False
+    return True
 
 
 def _parse_chunk_uuids(raw_ids: Sequence[Any]) -> Optional[List[uuid.UUID]]:
@@ -171,12 +189,16 @@ class AssertionContextLoader:
     extracted authority classification:
     - Unauthorized ``workspace_id`` raises ``SecurityAuthorizationError``.
     - Empty ``allowed_security_domains`` fails closed and returns ``[]``.
-    - ``rejected`` and ``superseded`` assertions are always excluded.
+    - ``rejected``, ``superseded`` and ``invalid`` assertions are always
+      excluded, as are assertions outside their ``valid_from``/``valid_to``
+      window.
+    - Only ``approved`` assertions are curated knowledge; curated drafts
+      and validated-but-unapproved rows are extracted candidates.
     - Assertions with ``source_chunk_ids`` are disclosed ONLY when EVERY
       backing chunk resolves within ``workspace_id`` and EVERY backing chunk's
       ``security_domain`` is authorized under ``security_context``.
     - Assertions with empty ``source_chunk_ids`` are disclosed ONLY when they
-      are curated/approved AND ``default_curated_security_domain`` is allowed.
+      are approved AND ``default_curated_security_domain`` is allowed.
     """
 
     def __init__(
@@ -185,6 +207,7 @@ class AssertionContextLoader:
         *,
         default_curated_security_domain: str = "general",
         language: str = "en",
+        clock: Optional[Callable[[], datetime]] = None,
     ) -> None:
         """Initialize the database-backed assertion context loader.
 
@@ -193,10 +216,13 @@ class AssertionContextLoader:
             default_curated_security_domain: Domain required when a steward
                 curated/approved assertion has no backing source chunks.
             language: Preferred entity label language code.
+            clock: Returns the current time for validity-window checks
+                (defaults to UTC now).
         """
         self._session_or_factory = session_or_factory
         self._default_curated_domain = default_curated_security_domain
         self._language = language
+        self._clock = clock or (lambda: datetime.now(timezone.utc))
 
     async def load_assertions(
         self,
@@ -257,10 +283,15 @@ class AssertionContextLoader:
             chunk_id_set: Set[uuid.UUID] = set()
             entity_id_set: Set[uuid.UUID] = set()
 
+            now = _as_utc(self._clock())
             for row in rows:
+                if not _within_validity(row, now):
+                    continue
+                # Only steward-approved assertions are curated knowledge;
+                # curated drafts and validated candidates stay candidates.
                 authority = (
                     KnowledgeAuthority.CURATED
-                    if row.origin == "curated" or row.status == "approved"
+                    if row.status == "approved"
                     else KnowledgeAuthority.EXTRACTED
                 )
                 if (
@@ -381,7 +412,7 @@ class AssertionContextLoader:
                     return None
                 resolved_chunks.append(chunk)
         else:
-            # Provenance-free assertions allowed ONLY if curated/approved
+            # Provenance-free assertions allowed ONLY if approved
             # and caller holds default_curated_security_domain.
             if authority != KnowledgeAuthority.CURATED:
                 return None

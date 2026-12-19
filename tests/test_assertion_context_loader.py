@@ -497,3 +497,93 @@ async def test_assertion_loader_chunkless_curated_and_query_ranking(
     assert "AES-256-GCM" in ranked[0].text
     assert ranked[0].evidence_id == "A1"
     assert ranked[0].security_domains == ("internal",)
+
+
+@pytest.mark.asyncio
+async def test_assertion_loader_status_and_validity_window(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """Only approved assertions are curated; invalid/out-of-window excluded."""
+    from datetime import datetime, timezone
+
+    from rag_foundry.generation.context import AssertionContextLoader
+
+    ids = await _seed_fixtures(session_factory)
+    now = datetime(2026, 6, 1, tzinfo=timezone.utc)
+
+    def _row(prop: str, **fields: object) -> AssertionRecord:
+        values: dict = {
+            "id": uuid.uuid4(),
+            "workspace_id": ids["ws_id"],
+            "semantic_profile_id": ids["profile_id"],
+            "subject_entity_id": ids["ent_policy_id"],
+            "property_uri": f"http://example.org/ont#{prop}",
+            "literal_value": prop,
+            "source_chunk_ids": [str(ids["chunk_pub_id"])],
+            "origin": "curated",
+            "extraction_method": "steward",
+            "confidence": 1.0,
+            "status": "approved",
+        }
+        values.update(fields)
+        return AssertionRecord(**values)
+
+    async with session_factory() as session:
+        session.add_all(
+            [
+                _row("draftCurated", status="candidate"),
+                _row("validatedCurated", status="validated"),
+                _row("chunklessDraft", status="candidate", source_chunk_ids=[]),
+                _row("failedShacl", status="invalid"),
+                _row("expired", valid_to=datetime(2025, 12, 31)),
+                _row(
+                    "notYetValid",
+                    valid_from=datetime(2027, 1, 1, tzinfo=timezone.utc),
+                ),
+                _row(
+                    "currentWindow",
+                    valid_from=datetime(2026, 1, 1, tzinfo=timezone.utc),
+                    valid_to=datetime(2026, 12, 31, tzinfo=timezone.utc),
+                ),
+            ]
+        )
+        await session.commit()
+
+    loader = AssertionContextLoader(
+        session_factory,
+        default_curated_security_domain="public",
+        clock=lambda: now,
+    )
+    ctx = SecurityContext(
+        user_id="alice",
+        allowed_workspaces=[ids["ws_id"]],
+        allowed_security_domains=["public"],
+    )
+    entries = await loader.load_assertions(
+        workspace_id=ids["ws_id"],
+        security_context=ctx,
+        semantic_profile_id=ids["profile_id"],
+        limit=50,
+    )
+    by_text = {
+        name: e for e in entries for name in (
+            "draftCurated", "validatedCurated", "chunklessDraft", "failedShacl",
+            "expired", "notYetValid", "currentWindow",
+        )
+        if name in e.text
+    }
+    assert by_text["draftCurated"].authority == KnowledgeAuthority.EXTRACTED
+    assert by_text["validatedCurated"].authority == KnowledgeAuthority.EXTRACTED
+    assert by_text["currentWindow"].authority == KnowledgeAuthority.CURATED
+    for excluded in ("chunklessDraft", "failedShacl", "expired", "notYetValid"):
+        assert excluded not in by_text, excluded
+
+    curated_only = await loader.load_assertions(
+        workspace_id=ids["ws_id"],
+        security_context=ctx,
+        semantic_profile_id=ids["profile_id"],
+        include_extracted_candidates=False,
+        limit=50,
+    )
+    assert all(e.authority == KnowledgeAuthority.CURATED for e in curated_only)
+    assert not any("draftCurated" in e.text for e in curated_only)
