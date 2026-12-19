@@ -10,10 +10,10 @@
   - [x] Write failing tests in `tests/test_model_gateway.py` covering provider construction only via registered factories, fail-closed unapproved profiles, no fallback between profiles, profile inference settings merged under request overrides, `ModelInvocationRecord` contents (profile id/version, provider, model, revision, latency, token usage), and async offload of blocking providers
   - [x] Implement `src/rag_foundry/generation/gateway.py`
   - [x] Refactor and verify >80% coverage
-- [ ] Task: Implement scripted and stdlib HTTP chat providers
-  - [ ] Write failing tests in `tests/test_chat_providers.py` covering `ScriptedChatProvider` determinism, `HttpChatProvider` Ollama `/api/chat` and OpenAI-compatible `/v1/chat/completions` payloads and response parsing via an injected transport, JSON-mode request flags, token usage extraction, error handling, and local-versus-remote endpoint classification
-  - [ ] Implement `src/rag_foundry/generation/providers.py`
-  - [ ] Refactor and verify >80% coverage
+- [x] Task: Implement scripted and stdlib HTTP chat providers 11e83ae
+  - [x] Write failing tests in `tests/test_chat_providers.py` covering `ScriptedChatProvider` determinism, `HttpChatProvider` Ollama `/api/chat` and OpenAI-compatible `/v1/chat/completions` payloads and response parsing via an injected transport, JSON-mode request flags, token usage extraction, error handling, and local-versus-remote endpoint classification
+  - [x] Implement `src/rag_foundry/generation/providers.py`
+  - [x] Refactor and verify >80% coverage
 - [ ] Task: Phase Verification & Checkpoint (Refer to workflow.md)
 
 ## Phase 2: Structured Answer Schema, Evidence Formatting & Parsing
