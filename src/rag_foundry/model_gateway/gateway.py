@@ -15,8 +15,8 @@ from rag_foundry.model_gateway.adapters import (
 from rag_foundry.model_gateway.models import (
     DATA_HANDLING_RANK,
     ChatGenerationRequest,
-    DataHandlingClass,
     ChatGenerationResponse,
+    DataHandlingClass,
     ModelProfile,
     ModelProfileNotFoundError,
     ModelProfilePolicyError,
