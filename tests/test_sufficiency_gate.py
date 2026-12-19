@@ -287,3 +287,37 @@ def test_sufficiency_gate_extracted_only_policy_and_disclosures() -> None:
     assert any(
         "no steward-curated" in lim.lower() for lim in allowed.limitations
     )
+
+
+def test_answer_text_rendered_from_verified_claims_only() -> None:
+    """Free answer prose outside the validated claims never reaches users."""
+    from rag_foundry.citations.sufficiency import SufficiencyGate
+
+    ws_id = uuid.uuid4()
+    ev_map = {"E1": _doc_ev(ws_id)}
+    payload = ParsedAnswerPayload(
+        answer=(
+            "Audit records must be kept for 7 years [E1], and the rule "
+            "will be repealed next year."
+        ),
+        claims=(
+            AnswerClaim(
+                text="Audit records must be kept for 7 years.",
+                evidence_ids=("E1",),
+            ),
+        ),
+    )
+    policy = CitationValidationPolicy()
+    report = CitationValidator().validate(
+        payload=payload,
+        evidence_map=ev_map,
+        security_context=_sec_ctx(ws_id),
+        policy=policy,
+    )
+    answer = SufficiencyGate().evaluate(
+        payload=payload, report=report, evidence_map=ev_map, policy=policy
+    )
+    assert answer.abstained is False
+    assert answer.sufficient_evidence is True
+    assert "repealed" not in answer.answer
+    assert answer.answer == "Audit records must be kept for 7 years [E1]."

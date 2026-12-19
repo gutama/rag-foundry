@@ -217,7 +217,6 @@ class SufficiencyGate:
 
         limitations: List[str] = list(payload.limitations)
         final_claims: Tuple[AnswerClaim, ...]
-        final_answer_text = payload.answer
         sufficient = ratio_ok
 
         # 7. Apply configured unsupported_claim_action policy.
@@ -242,7 +241,6 @@ class SufficiencyGate:
                         extra_limitations=limitations,
                     )
                 final_claims = tuple(supported_claims)
-                final_answer_text = _render_claims_answer(final_claims)
                 _append_unique(
                     limitations,
                     f"Removed {len(unsupported_claims)} unsupported claim(s) "
@@ -258,6 +256,11 @@ class SufficiencyGate:
                 )
         else:
             final_claims = tuple(supported_claims)
+
+        # Only validated claims reach the user: free prose in the model's
+        # ``answer`` field is never checked, so the answer is rendered from
+        # the final claims (warn mode keeps its annotated unsupported claims).
+        final_answer_text = _render_claims_answer(final_claims)
 
         # 8. Resolve authorized citations & enforce ADR-0013 authority rules.
         citations = _collect_citations(final_claims, evidence_map)
