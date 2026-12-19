@@ -1,6 +1,6 @@
 # Implementation Plan: Phase 6 — Grounded Generation, Citation Validation & Abstention
 
-## Phase 1: Model Gateway & Approved Profiles (ADR-0006)
+## Phase 1: Model Gateway & Approved Profiles (ADR-0006) [checkpoint: 11e83ae]
 
 - [x] Task: Build `ModelProfile`, `ModelProfileRegistry` and `DeploymentPolicy` 97474bf
   - [x] Write failing tests in `tests/test_model_profiles.py` covering profile validation (task, provider, model, revision, inference settings, data-handling class, deployment class), approved/draft/retired lifecycle, fail-closed resolution of unknown/unapproved profiles, task mismatch refusal, and remote profiles refused unless the deployment policy allows remote use
@@ -14,7 +14,7 @@
   - [x] Write failing tests in `tests/test_chat_providers.py` covering `ScriptedChatProvider` determinism, `HttpChatProvider` Ollama `/api/chat` and OpenAI-compatible `/v1/chat/completions` payloads and response parsing via an injected transport, JSON-mode request flags, token usage extraction, error handling, and local-versus-remote endpoint classification
   - [x] Implement `src/rag_foundry/generation/providers.py`
   - [x] Refactor and verify >80% coverage
-- [ ] Task: Phase Verification & Checkpoint (Refer to workflow.md)
+- [x] Task: Phase Verification & Checkpoint (Refer to workflow.md)
 
 ## Phase 2: Structured Answer Schema, Evidence Formatting & Parsing
 
