@@ -28,6 +28,14 @@ ModelProfileStatus = Literal["draft", "approved", "deprecated"]
 DeploymentPolicy = Literal["local_only", "approved_remote"]
 DataHandlingClass = Literal["restricted", "confidential", "internal", "public"]
 
+#: Sensitivity order: a profile may receive data up to its own class.
+DATA_HANDLING_RANK = {
+    "public": 0,
+    "internal": 1,
+    "confidential": 2,
+    "restricted": 3,
+}
+
 
 class ModelGatewayError(Exception):
     """Base exception for Model Gateway configuration and policy failures."""
@@ -208,6 +216,13 @@ class ChatGenerationRequest(BaseModel):
         ge=1,
         le=65536,
         description="Optional max output tokens override.",
+    )
+    data_classification: DataHandlingClass = Field(
+        default="confidential",
+        description=(
+            "Most sensitive data class in the messages; the profile's "
+            "data_handling_class must be at least this sensitive."
+        ),
     )
 
     @field_validator("profile_id")

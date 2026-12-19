@@ -42,7 +42,6 @@ def test_is_local_or_private_host_boundary_rules() -> None:
         "http://10.0.1.25:8000",
         "http://172.16.4.12:8000",
         "http://192.168.1.50:11434",
-        "http://ollama:11434",
         "http://vllm-service.internal:8000",
         "https://inference.cluster.local:8443",
         "http://host.docker.internal:11434",
@@ -57,6 +56,8 @@ def test_is_local_or_private_host_boundary_rules() -> None:
         "http://0.0.0.0:8000",
         "http://2130706433:8000",
         "https://evil.example.com",
+        # Single-label names need an explicit local_service_hosts entry.
+        "http://ollama:11434",
     ]:
         assert is_local_or_private_host(blocked) is False, blocked
 

@@ -8,6 +8,7 @@ from rag_foundry.model_gateway.models import (
     InferenceSettings,
     ModelProfile,
     ModelProfileNotFoundError,
+    ModelProfilePolicyError,
     ModelProfileStatus,
     ModelTask,
 )
@@ -174,12 +175,19 @@ class InMemoryModelProfileRegistry:
 
         Raises:
             ModelProfileNotFoundError: If ``(profile_id, version)`` is missing.
+            ModelProfilePolicyError: If the profile is deprecated.
         """
         key = (profile_id.strip(), version.strip())
         existing = self._profiles.get(key)
         if existing is None:
             raise ModelProfileNotFoundError(
                 f"Model profile '{profile_id}' version '{version}' not found."
+            )
+        if existing.status == "deprecated":
+            raise ModelProfilePolicyError(
+                f"Model profile '{profile_id}' version '{version}' is "
+                "deprecated and cannot be approved again; register a new "
+                "version instead."
             )
         updated = existing.model_copy(update={"status": "approved"})
         self._profiles[key] = updated

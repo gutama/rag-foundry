@@ -4,17 +4,18 @@ import asyncio
 import ipaddress
 import re
 import time
-from typing import Collection, Dict, Mapping, Optional, Set
+from typing import AbstractSet, Collection, Dict, Mapping, Optional, Set
 from urllib.parse import urlparse
 
 from rag_foundry.model_gateway.adapters import (
     ChatModelAdapter,
-    MockDeterministicChatAdapter,
     OllamaChatAdapter,
     OpenAICompatibleChatAdapter,
 )
 from rag_foundry.model_gateway.models import (
+    DATA_HANDLING_RANK,
     ChatGenerationRequest,
+    DataHandlingClass,
     ChatGenerationResponse,
     ModelProfile,
     ModelProfileNotFoundError,
@@ -30,17 +31,24 @@ _SINGLE_LABEL_HOST_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 _HEX_LITERAL_RE = re.compile(r"^0x[0-9a-f]+$")
 
 
-def is_local_or_private_host(url: str) -> bool:
+def is_local_or_private_host(
+    url: str,
+    local_service_hosts: AbstractSet[str] = frozenset(),
+) -> bool:
     """Return True iff the HTTP(S) URL targets a local/private network host.
 
     Permits loopback, RFC1918/ULA private IPs, link-local addresses,
-    ``localhost``, ``host.docker.internal``, ``*.local``/``*.internal``
-    domains, and non-numeric single-label cluster service names (such as
-    ``ollama`` or ``vllm``). Rejects public IPs, public internet domains,
-    unspecified addresses (``0.0.0.0``), and integer/hex IP literals.
+    ``localhost``, ``host.docker.internal`` and ``*.local``/``*.internal``
+    domains. Single-label names (such as ``ollama``) are resolved through
+    DNS search domains and ``/etc/hosts``, so they count as local only when
+    listed in ``local_service_hosts``. Rejects public IPs, public internet
+    domains, unspecified addresses (``0.0.0.0``), and integer/hex IP
+    literals.
 
     Args:
         url: HTTP or HTTPS URL string to inspect.
+        local_service_hosts: Operator-trusted single-label service names
+            (lowercase), e.g. container or cluster service names.
 
     Returns:
         True if the URL host stays within local/private boundaries.
@@ -71,7 +79,7 @@ def is_local_or_private_host(url: str) -> bool:
     if "." not in host and _SINGLE_LABEL_HOST_RE.match(host):
         if host.isdigit() or _HEX_LITERAL_RE.match(host):
             return False
-        return True
+        return host in {h.strip().lower() for h in local_service_hosts}
 
     return False
 
@@ -98,25 +106,28 @@ class ModelGateway:
         adapters: Optional[Mapping[ModelProvider, ChatModelAdapter]] = None,
         allow_approved_remote: bool = False,
         allowed_remote_hosts: Optional[Collection[str]] = None,
+        local_service_hosts: Optional[Collection[str]] = None,
     ) -> None:
         """Initialize ModelGateway with a profile registry and adapters.
 
         Args:
             registry: ModelProfileRepository holding versioned profiles.
             adapters: Optional explicit mapping of provider -> adapter. When
-                omitted, registers default Ollama, OpenAI-compatible, and mock
-                adapters.
+                omitted, registers the Ollama and OpenAI-compatible adapters.
+                The deterministic mock adapter is never registered by
+                default; tests must inject it.
             allow_approved_remote: Whether ``approved_remote`` profiles may
                 contact non-local hosts. Defaults to False (air-gapped safe).
             allowed_remote_hosts: Optional explicit set of permitted remote
                 hostnames when ``allow_approved_remote`` is True.
+            local_service_hosts: Single-label service names (for example
+                ``ollama``) the operator trusts to resolve to local hosts.
         """
         self._registry = registry
         if adapters is None:
             self._adapters: Dict[ModelProvider, ChatModelAdapter] = {
                 "ollama": OllamaChatAdapter(),
                 "openai_compatible": OpenAICompatibleChatAdapter(),
-                "mock": MockDeterministicChatAdapter(),
             }
         else:
             self._adapters = dict(adapters)
@@ -126,6 +137,9 @@ class ModelGateway:
             if allowed_remote_hosts is not None
             else None
         )
+        self._local_service_hosts = frozenset(
+            h.strip().lower().rstrip(".") for h in (local_service_hosts or ())
+        )
 
     def resolve_profile(
         self,
@@ -133,6 +147,7 @@ class ModelGateway:
         *,
         version: Optional[str] = None,
         task: ModelTask = "chat_generation",
+        data_classification: Optional[DataHandlingClass] = None,
     ) -> ModelProfile:
         """Resolve and policy-validate an approved profile before execution.
 
@@ -140,6 +155,8 @@ class ModelGateway:
             profile_id: Requested server-controlled profile ID.
             version: Optional explicit profile version.
             task: Expected workload category.
+            data_classification: Optional data class the call will carry;
+                the profile's data_handling_class must cover it.
 
         Returns:
             Approved, policy-validated ModelProfile.
@@ -169,6 +186,18 @@ class ModelGateway:
                 f"task '{profile.task}', not requested task '{task}'."
             )
 
+        if (
+            data_classification is not None
+            and DATA_HANDLING_RANK[data_classification]
+            > DATA_HANDLING_RANK[profile.data_handling_class]
+        ):
+            raise ModelProfilePolicyError(
+                f"Model profile '{profile.profile_id}' version "
+                f"'{profile.version}' may handle data up to "
+                f"'{profile.data_handling_class}', not "
+                f"'{data_classification}' data."
+            )
+
         self._validate_deployment_policy(profile)
 
         if profile.provider not in self._adapters:
@@ -189,7 +218,9 @@ class ModelGateway:
                 f"HTTP profile '{profile.profile_id}' is missing base_url."
             )
 
-        is_local = is_local_or_private_host(profile.base_url)
+        is_local = is_local_or_private_host(
+            profile.base_url, self._local_service_hosts
+        )
         if profile.deployment_policy == "local_only":
             if not is_local:
                 raise ModelProfilePolicyError(
@@ -242,6 +273,7 @@ class ModelGateway:
             request.profile_id,
             version=request.profile_version,
             task=request.task,
+            data_classification=request.data_classification,
         )
         adapter = self._adapters[profile.provider]
 

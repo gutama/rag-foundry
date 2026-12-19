@@ -305,8 +305,7 @@ def test_default_http_transport_success_and_error_handling(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Default stdlib HTTP transport maps HTTP, URL, timeout, JSON errors."""
-    import urllib.request
-
+    from rag_foundry.model_gateway import adapters
     from rag_foundry.model_gateway.adapters import (
         ModelAdapterError,
         default_http_transport,
@@ -326,8 +325,8 @@ def test_default_http_transport_success_and_error_handling(
             return None
 
     monkeypatch.setattr(
-        urllib.request,
-        "urlopen",
+        adapters,
+        "_open",
         lambda _req, timeout=0: _FakeResp('{"ok": true}'),
     )
     assert default_http_transport(
@@ -347,7 +346,7 @@ def test_default_http_transport_success_and_error_handling(
             fp=io.BytesIO(b"backend overloaded"),
         )
 
-    monkeypatch.setattr(urllib.request, "urlopen", _raise_http)
+    monkeypatch.setattr(adapters, "_open", _raise_http)
     with pytest.raises(ModelAdapterError, match="503"):
         default_http_transport("http://localhost:11434/api/chat", {}, {}, 5.0)
 
@@ -355,7 +354,7 @@ def test_default_http_transport_success_and_error_handling(
     def _raise_url(_req: Any, timeout: float = 0) -> Any:
         raise urllib.error.URLError("connection refused")
 
-    monkeypatch.setattr(urllib.request, "urlopen", _raise_url)
+    monkeypatch.setattr(adapters, "_open", _raise_url)
     with pytest.raises(ModelAdapterError, match="connection refused"):
         default_http_transport("http://localhost:11434/api/chat", {}, {}, 5.0)
 
@@ -363,22 +362,22 @@ def test_default_http_transport_success_and_error_handling(
     def _raise_timeout(_req: Any, timeout: float = 0) -> Any:
         raise TimeoutError("timed out")
 
-    monkeypatch.setattr(urllib.request, "urlopen", _raise_timeout)
+    monkeypatch.setattr(adapters, "_open", _raise_timeout)
     with pytest.raises(ModelAdapterError, match="timed out"):
         default_http_transport("http://localhost:11434/api/chat", {}, {}, 5.0)
 
     # Invalid JSON & non-object JSON
     monkeypatch.setattr(
-        urllib.request,
-        "urlopen",
+        adapters,
+        "_open",
         lambda _req, timeout=0: _FakeResp("not-json"),
     )
     with pytest.raises(ModelAdapterError, match="invalid JSON"):
         default_http_transport("http://localhost:11434/api/chat", {}, {}, 5.0)
 
     monkeypatch.setattr(
-        urllib.request,
-        "urlopen",
+        adapters,
+        "_open",
         lambda _req, timeout=0: _FakeResp("[1, 2, 3]"),
     )
     with pytest.raises(ModelAdapterError, match="JSON object"):
