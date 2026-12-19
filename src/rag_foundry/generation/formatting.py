@@ -99,6 +99,9 @@ class EvidenceRecord(BaseModel):
     citation: str = Field(description="Human-readable source reference")
     score: float = Field(default=0.0, description="Retrieval/confidence")
     truncated: bool = Field(default=False, description="Text was cut")
+    workspace_id: Optional[uuid.UUID] = Field(
+        default=None, description="Owning workspace, if known"
+    )
     chunk_id: Optional[uuid.UUID] = Field(default=None)
     document_id: Optional[uuid.UUID] = Field(default=None)
     document_title: Optional[str] = Field(default=None)
@@ -339,6 +342,7 @@ class EvidenceFormatter:
                     "truncated": cut,
                     "citation": citation,
                     "score": assertion.confidence,
+                    "workspace_id": assertion.workspace_id,
                     "assertion_id": assertion.id,
                     "assertion_status": assertion.status,
                     "source_chunk_ids": tuple(assertion.source_chunk_ids),
