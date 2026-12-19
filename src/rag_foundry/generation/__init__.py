@@ -20,6 +20,14 @@ from rag_foundry.generation.gateway import (
     ProviderNotRegisteredError,
     ProviderResponse,
 )
+from rag_foundry.generation.providers import (
+    EndpointDeploymentMismatchError,
+    HttpChatProvider,
+    ScriptedChatProvider,
+    classify_endpoint,
+    http_chat_provider_factory,
+    scripted_provider_factory,
+)
 from rag_foundry.generation.profiles import (
     DataHandlingClass,
     DeploymentClass,
@@ -53,6 +61,8 @@ __all__ = [
     "DataHandlingClass",
     "DeploymentClass",
     "DeploymentPolicy",
+    "EndpointDeploymentMismatchError",
+    "HttpChatProvider",
     "ModelProfile",
     "ModelProfileError",
     "ModelProfileNotFoundError",
@@ -62,5 +72,9 @@ __all__ = [
     "ProfileLifecycleError",
     "ProfileStatus",
     "RemoteModelNotPermittedError",
+    "ScriptedChatProvider",
     "UnapprovedModelProfileError",
+    "classify_endpoint",
+    "http_chat_provider_factory",
+    "scripted_provider_factory",
 ]

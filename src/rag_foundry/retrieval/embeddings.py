@@ -2,18 +2,11 @@
 
 import abc
 import hashlib
-import json
 import math
 import threading
-import urllib.error
-import urllib.request
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
-
-HttpTransport = Callable[
-    [str, Dict[str, Any], Dict[str, str], float],
-    Dict[str, Any],
-]
+from rag_foundry.core.http import HttpTransport, post_json
 
 
 def _default_http_transport(
@@ -36,38 +29,7 @@ def _default_http_transport(
     Raises:
         RuntimeError: If the HTTP request fails or returns invalid JSON.
     """
-    body = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(
-        url=url,
-        data=body,
-        headers=headers,
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            raw = resp.read().decode("utf-8")
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")
-        raise RuntimeError(
-            f"Embedding HTTP request failed ({exc.code}): {detail}"
-        ) from exc
-    except urllib.error.URLError as exc:
-        raise RuntimeError(
-            f"Embedding HTTP connection error: {exc.reason}"
-        ) from exc
-
-    try:
-        parsed = json.loads(raw)
-    except json.JSONDecodeError as exc:
-        raise RuntimeError(
-            f"Embedding endpoint returned invalid JSON: {exc}"
-        ) from exc
-
-    if not isinstance(parsed, dict):
-        raise RuntimeError(
-            "Embedding endpoint JSON response must be an object."
-        )
-    return parsed
+    return post_json(url, payload, headers, timeout, service="Embedding")
 
 
 class EmbeddingService(abc.ABC):
