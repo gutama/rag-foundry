@@ -6,10 +6,10 @@
   - [x] Write failing tests in `tests/test_model_profiles.py` covering profile validation (task, provider, model, revision, inference settings, data-handling class, deployment class), approved/draft/retired lifecycle, fail-closed resolution of unknown/unapproved profiles, task mismatch refusal, and remote profiles refused unless the deployment policy allows remote use
   - [x] Implement `src/rag_foundry/generation/__init__.py` and `src/rag_foundry/generation/profiles.py`
   - [x] Refactor and verify >80% coverage
-- [ ] Task: Implement `ModelGateway`, chat provider protocol and invocation records
-  - [ ] Write failing tests in `tests/test_model_gateway.py` covering provider construction only via registered factories, fail-closed unapproved profiles, no fallback between profiles, profile inference settings merged under request overrides, `ModelInvocationRecord` contents (profile id/version, provider, model, revision, latency, token usage), and async offload of blocking providers
-  - [ ] Implement `src/rag_foundry/generation/gateway.py`
-  - [ ] Refactor and verify >80% coverage
+- [x] Task: Implement `ModelGateway`, chat provider protocol and invocation records 4e9171a
+  - [x] Write failing tests in `tests/test_model_gateway.py` covering provider construction only via registered factories, fail-closed unapproved profiles, no fallback between profiles, profile inference settings merged under request overrides, `ModelInvocationRecord` contents (profile id/version, provider, model, revision, latency, token usage), and async offload of blocking providers
+  - [x] Implement `src/rag_foundry/generation/gateway.py`
+  - [x] Refactor and verify >80% coverage
 - [ ] Task: Implement scripted and stdlib HTTP chat providers
   - [ ] Write failing tests in `tests/test_chat_providers.py` covering `ScriptedChatProvider` determinism, `HttpChatProvider` Ollama `/api/chat` and OpenAI-compatible `/v1/chat/completions` payloads and response parsing via an injected transport, JSON-mode request flags, token usage extraction, error handling, and local-versus-remote endpoint classification
   - [ ] Implement `src/rag_foundry/generation/providers.py`
