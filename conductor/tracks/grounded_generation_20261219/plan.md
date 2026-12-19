@@ -18,9 +18,9 @@
 
 ## Phase 2: Structured Answer Schema, Evidence Formatting & Parsing
 
-- [ ] Task: Define `AnswerClaim` / `GroundedAnswer` schema with knowledge-origin labels
-  - [ ] Write failing tests in `tests/test_answer_schema.py` for the §15.2 output contract, origin labels (`document`, `curated`, `extracted`), claim validation status, immutability, and JSON round-trip
-  - [ ] Implement `src/rag_foundry/generation/answers.py`
+- [x] Task: Define `AnswerClaim` / `GroundedAnswer` schema with knowledge-origin labels 14a7186
+  - [x] Write failing tests in `tests/test_answer_schema.py` for the §15.2 output contract, origin labels (`document`, `curated`, `extracted`), claim validation status, immutability, and JSON round-trip
+  - [x] Implement `src/rag_foundry/generation/answers.py`
 - [ ] Task: Implement `EvidenceFormatter` with stable evidence ids and curated/extracted labelling
   - [ ] Write failing tests in `tests/test_evidence_formatter.py` covering deterministic `E1..En` ids, document/curated/extracted labelling from `EvidenceItem` and `SemanticAssertion` inputs, exclusion of rejected/superseded/invalid assertions, `curated_only` filtering, character budget truncation, and prompt policy rendering
   - [ ] Implement `src/rag_foundry/generation/formatting.py`
