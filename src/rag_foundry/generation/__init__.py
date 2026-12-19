@@ -5,6 +5,11 @@ profiles), ADR-0013 (curated versus extracted knowledge) and ADR-0020
 (citation validation, terminology consistency and abstention).
 """
 
+from rag_foundry.generation.service import (
+    GenerationTrace,
+    GroundedGenerationResult,
+    GroundedGenerationService,
+)
 from rag_foundry.generation.sufficiency import (
     SufficiencyGate,
     SufficiencyPolicy,
@@ -123,7 +128,10 @@ __all__ = [
     "EvidenceResolver",
     "GenerationRequest",
     "GenerationResponse",
+    "GenerationTrace",
     "GroundedAnswer",
+    "GroundedGenerationResult",
+    "GroundedGenerationService",
     "http_chat_provider_factory",
     "HttpChatProvider",
     "InMemoryEvidenceResolver",
