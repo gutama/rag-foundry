@@ -1,0 +1,38 @@
+"""Grounded generation plane: model gateway, answers and citations.
+
+Implements ARCHITECTURE.md §15-16 under ADR-0006 (model gateway and approved
+profiles), ADR-0013 (curated versus extracted knowledge) and ADR-0020
+(citation validation, terminology consistency and abstention).
+"""
+
+from rag_foundry.generation.profiles import (
+    DataHandlingClass,
+    DeploymentClass,
+    DeploymentPolicy,
+    ModelProfile,
+    ModelProfileError,
+    ModelProfileNotFoundError,
+    ModelProfileRegistry,
+    ModelProfileTaskMismatchError,
+    ModelTask,
+    ProfileLifecycleError,
+    ProfileStatus,
+    RemoteModelNotPermittedError,
+    UnapprovedModelProfileError,
+)
+
+__all__ = [
+    "DataHandlingClass",
+    "DeploymentClass",
+    "DeploymentPolicy",
+    "ModelProfile",
+    "ModelProfileError",
+    "ModelProfileNotFoundError",
+    "ModelProfileRegistry",
+    "ModelProfileTaskMismatchError",
+    "ModelTask",
+    "ProfileLifecycleError",
+    "ProfileStatus",
+    "RemoteModelNotPermittedError",
+    "UnapprovedModelProfileError",
+]
