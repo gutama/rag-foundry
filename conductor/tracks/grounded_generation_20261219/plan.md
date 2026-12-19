@@ -44,9 +44,9 @@
 
 ## Phase 4: Grounded Generation Service, QA Modes & Exit-Criteria Suite
 
-- [ ] Task: Implement `GroundedGenerationService` (standard mode) with full answer trace
-  - [ ] Write failing tests in `tests/test_grounded_generation_service.py` covering retrieval → formatting → gateway → parsing → validation → terminology → sufficiency, trace contents (model invocation, semantic profile, evidence ids, validation decisions), and fail-closed parse/profile errors
-  - [ ] Implement `src/rag_foundry/generation/service.py`
+- [x] Task: Implement `GroundedGenerationService` (standard mode) with full answer trace cbbef8a
+  - [x] Write failing tests in `tests/test_grounded_generation_service.py` covering retrieval → formatting → gateway → parsing → validation → terminology → sufficiency, trace contents (model invocation, semantic profile, evidence ids, validation decisions), and fail-closed parse/profile errors
+  - [x] Implement `src/rag_foundry/generation/service.py`
 - [ ] Task: Add `curated_knowledge` and `decomposed` QA modes
   - [ ] Write failing tests covering curated-only evidence selection, decomposition into bounded sub-questions with per-sub-question authorized retrieval, and grounded synthesis with merged evidence ids
   - [ ] Implement modes in `src/rag_foundry/generation/service.py`
