@@ -363,12 +363,15 @@ class GroundedQAPipeline:
             ),
         )
         allowed = set(effective_domains)
-        # Fail closed: a chunk is supplied only when its domain resolves,
-        # is authorized, and its document version is still current.
+        # Fail closed: a chunk is supplied only when retrieval did not
+        # abstain (abstained results still carry their below-threshold
+        # chunks), its domain resolves and is authorized, and its document
+        # version is still current.
         authorized_chunks = [
             ch
             for ch in retrieval_result.ranked_chunks
-            if ch.chunk_id in domain_map
+            if not retrieval_result.is_abstained
+            and ch.chunk_id in domain_map
             and domain_map[ch.chunk_id] in allowed
             and security_context.can_access_domain(domain_map[ch.chunk_id])
             and ch.document_version_id in current_versions
@@ -684,9 +687,6 @@ class GroundedQAPipeline:
                     effective_domains=effective_domains,
                 )
             )
-            merged_docs.extend(sub_docs)
-            merged_assertions.extend(sub_assertions)
-
             sub_fmt = self._formatter.format(
                 document_entries=sub_docs,
                 assertion_entries=sub_assertions,
@@ -717,6 +717,11 @@ class GroundedQAPipeline:
                     f"{idx}. {sub_q} -> No sufficient authorized evidence."
                 )
                 continue
+
+            # Merge only evidence of sub-questions that passed retrieval
+            # gating, so abstained sub-retrievals never reach synthesis.
+            merged_docs.extend(sub_docs)
+            merged_assertions.extend(sub_assertions)
 
             sub_ans = await self._generate_and_validate(
                 question=sub_q,
