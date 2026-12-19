@@ -1,0 +1,56 @@
+# Implementation Plan: Phase 6 — Grounded Generation, Citation Validation & Abstention
+
+## Phase 1: Model Gateway & Approved Profiles (ADR-0006)
+
+- [ ] Task: Build `ModelProfile`, `ModelProfileRegistry` and `DeploymentPolicy`
+  - [ ] Write failing tests in `tests/test_model_profiles.py` covering profile validation (task, provider, model, revision, inference settings, data-handling class, deployment class), approved/draft/retired lifecycle, fail-closed resolution of unknown/unapproved profiles, task mismatch refusal, and remote profiles refused unless the deployment policy allows remote use
+  - [ ] Implement `src/rag_foundry/generation/__init__.py` and `src/rag_foundry/generation/profiles.py`
+  - [ ] Refactor and verify >80% coverage
+- [ ] Task: Implement `ModelGateway`, chat provider protocol and invocation records
+  - [ ] Write failing tests in `tests/test_model_gateway.py` covering provider construction only via registered factories, fail-closed unapproved profiles, no fallback between profiles, profile inference settings merged under request overrides, `ModelInvocationRecord` contents (profile id/version, provider, model, revision, latency, token usage), and async offload of blocking providers
+  - [ ] Implement `src/rag_foundry/generation/gateway.py`
+  - [ ] Refactor and verify >80% coverage
+- [ ] Task: Implement scripted and stdlib HTTP chat providers
+  - [ ] Write failing tests in `tests/test_chat_providers.py` covering `ScriptedChatProvider` determinism, `HttpChatProvider` Ollama `/api/chat` and OpenAI-compatible `/v1/chat/completions` payloads and response parsing via an injected transport, JSON-mode request flags, token usage extraction, error handling, and local-versus-remote endpoint classification
+  - [ ] Implement `src/rag_foundry/generation/providers.py`
+  - [ ] Refactor and verify >80% coverage
+- [ ] Task: Phase Verification & Checkpoint (Refer to workflow.md)
+
+## Phase 2: Structured Answer Schema, Evidence Formatting & Parsing
+
+- [ ] Task: Define `AnswerClaim` / `GroundedAnswer` schema with knowledge-origin labels
+  - [ ] Write failing tests in `tests/test_answer_schema.py` for the §15.2 output contract, origin labels (`document`, `curated`, `extracted`), claim validation status, immutability, and JSON round-trip
+  - [ ] Implement `src/rag_foundry/generation/answers.py`
+- [ ] Task: Implement `EvidenceFormatter` with stable evidence ids and curated/extracted labelling
+  - [ ] Write failing tests in `tests/test_evidence_formatter.py` covering deterministic `E1..En` ids, document/curated/extracted labelling from `EvidenceItem` and `SemanticAssertion` inputs, exclusion of rejected/superseded/invalid assertions, `curated_only` filtering, character budget truncation, and prompt policy rendering
+  - [ ] Implement `src/rag_foundry/generation/formatting.py`
+- [ ] Task: Implement `StructuredAnswerParser`
+  - [ ] Write failing tests in `tests/test_answer_parser.py` covering strict JSON, fenced JSON, missing/extra fields, non-list evidence ids, empty claims, and typed `AnswerParseError` on malformed output
+  - [ ] Implement `src/rag_foundry/generation/parsing.py`
+- [ ] Task: Phase Verification & Checkpoint (Refer to workflow.md)
+
+## Phase 3: Citation Validation, Terminology Consistency & Sufficiency (ADR-0020)
+
+- [ ] Task: Implement `CitationValidator` with authorization revalidation and revision checks
+  - [ ] Write failing tests in `tests/test_citation_validator.py` covering unsupplied ids, unauthorized workspace/domain evidence, superseded document revisions, unresolvable source locations, lexical support scoring, curated-claim-citing-extracted-evidence rejection, and an in-memory plus DB-backed `EvidenceResolver`
+  - [ ] Implement `src/rag_foundry/generation/citations.py`
+- [ ] Task: Implement `TerminologyConsistencyChecker`
+  - [ ] Write failing tests in `tests/test_terminology_consistency.py` covering SKOS alt-label to pref-label correction, deprecated concept detection, entity alias normalisation, word-boundary matching, and `correct`/`flag`/`reject` policies
+  - [ ] Implement `src/rag_foundry/generation/terminology.py`
+- [ ] Task: Implement `SufficiencyGate` and abstention rules
+  - [ ] Write failing tests in `tests/test_sufficiency_gate.py` covering retrieval abstention pass-through, supported-claim ratio and evidence count thresholds, `answer`/`answer_with_warning`/`abstain` outcomes, and limitations text for unsupported portions
+  - [ ] Implement `src/rag_foundry/generation/sufficiency.py`
+- [ ] Task: Phase Verification & Checkpoint (Refer to workflow.md)
+
+## Phase 4: Grounded Generation Service, QA Modes & Exit-Criteria Suite
+
+- [ ] Task: Implement `GroundedGenerationService` (standard mode) with full answer trace
+  - [ ] Write failing tests in `tests/test_grounded_generation_service.py` covering retrieval → formatting → gateway → parsing → validation → terminology → sufficiency, trace contents (model invocation, semantic profile, evidence ids, validation decisions), and fail-closed parse/profile errors
+  - [ ] Implement `src/rag_foundry/generation/service.py`
+- [ ] Task: Add `curated_knowledge` and `decomposed` QA modes
+  - [ ] Write failing tests covering curated-only evidence selection, decomposition into bounded sub-questions with per-sub-question authorized retrieval, and grounded synthesis with merged evidence ids
+  - [ ] Implement modes in `src/rag_foundry/generation/service.py`
+- [ ] Task: End-to-end Phase 6 exit-criteria suite
+  - [ ] Write `tests/test_phase6_end_to_end.py` exercising ingestion → indexing → retrieval → grounded generation and asserting all six acceptance criteria in `spec.md`
+  - [ ] Verify the full `pytest` suite and coverage gates pass
+- [ ] Task: Phase Verification & Checkpoint (Refer to workflow.md)
