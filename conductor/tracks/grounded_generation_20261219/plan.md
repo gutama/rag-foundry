@@ -37,9 +37,9 @@
 - [x] Task: Implement `TerminologyConsistencyChecker` 2e49d08
   - [x] Write failing tests in `tests/test_terminology_consistency.py` covering SKOS alt-label to pref-label correction, deprecated concept detection, entity alias normalisation, word-boundary matching, and `correct`/`flag`/`reject` policies
   - [x] Implement `src/rag_foundry/generation/terminology.py`
-- [ ] Task: Implement `SufficiencyGate` and abstention rules
-  - [ ] Write failing tests in `tests/test_sufficiency_gate.py` covering retrieval abstention pass-through, supported-claim ratio and evidence count thresholds, `answer`/`answer_with_warning`/`abstain` outcomes, and limitations text for unsupported portions
-  - [ ] Implement `src/rag_foundry/generation/sufficiency.py`
+- [x] Task: Implement `SufficiencyGate` and abstention rules eccaa5e
+  - [x] Write failing tests in `tests/test_sufficiency_gate.py` covering retrieval abstention pass-through, supported-claim ratio and evidence count thresholds, `answer`/`answer_with_warning`/`abstain` outcomes, and limitations text for unsupported portions
+  - [x] Implement `src/rag_foundry/generation/sufficiency.py`
 - [ ] Task: Phase Verification & Checkpoint (Refer to workflow.md)
 
 ## Phase 4: Grounded Generation Service, QA Modes & Exit-Criteria Suite
