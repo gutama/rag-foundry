@@ -182,6 +182,60 @@ async def load_chunk_security_domains(
     return {row[0]: str(row[1]) for row in rows}
 
 
+async def load_current_document_versions(
+    session_or_factory: SessionOrFactory,
+    workspace_id: uuid.UUID,
+    document_version_ids: Sequence[uuid.UUID],
+) -> Set[uuid.UUID]:
+    """Return the given document versions that are still current.
+
+    A version is current when no newer version (by ``created_at``, ties
+    broken by id) of the same logical ``document_id`` exists in the
+    workspace. Versions that are unknown or outside the workspace are never
+    current.
+
+    Args:
+        session_or_factory: Bound AsyncSession or async_sessionmaker factory.
+        workspace_id: Target workspace UUID.
+        document_version_ids: Document version (``documents.id``) UUIDs.
+
+    Returns:
+        Subset of ``document_version_ids`` that are the latest versions.
+    """
+    unique_ids = list(dict.fromkeys(document_version_ids))
+    if not unique_ids:
+        return set()
+    async with acquire_session(session_or_factory) as (session, _dialect):
+        logical_rows = (
+            await session.execute(
+                select(Document.document_id).where(
+                    Document.workspace_id == workspace_id,
+                    Document.id.in_(unique_ids),
+                )
+            )
+        ).all()
+        logical_ids = sorted({row[0] for row in logical_rows}, key=str)
+        if not logical_ids:
+            return set()
+        version_rows = (
+            await session.execute(
+                select(
+                    Document.id, Document.document_id, Document.created_at
+                ).where(
+                    Document.workspace_id == workspace_id,
+                    Document.document_id.in_(logical_ids),
+                )
+            )
+        ).all()
+    latest: Dict[uuid.UUID, Tuple[datetime, str, uuid.UUID]] = {}
+    for version_id, logical_id, created_at in version_rows:
+        key = (_as_utc(created_at), str(version_id), version_id)
+        if logical_id not in latest or key[:2] > latest[logical_id][:2]:
+            latest[logical_id] = key
+    current = {entry[2] for entry in latest.values()}
+    return {vid for vid in unique_ids if vid in current}
+
+
 class AssertionContextLoader:
     """Loads authorized AssertionRecord rows with entity & chunk provenance.
 
