@@ -5,6 +5,14 @@ profiles), ADR-0013 (curated versus extracted knowledge) and ADR-0020
 (citation validation, terminology consistency and abstention).
 """
 
+from rag_foundry.generation.terminology import (
+    TermEntry,
+    TerminologyConsistencyChecker,
+    TerminologyFinding,
+    TerminologyPolicy,
+    TerminologyReport,
+    TerminologyVocabulary,
+)
 from rag_foundry.generation.citations import (
     CitationIssue,
     CitationPolicy,
@@ -138,5 +146,11 @@ __all__ = [
     "ScriptedChatProvider",
     "StructuredAnswerParser",
     "SupportScorer",
+    "TermEntry",
+    "TerminologyConsistencyChecker",
+    "TerminologyFinding",
+    "TerminologyPolicy",
+    "TerminologyReport",
+    "TerminologyVocabulary",
     "UnapprovedModelProfileError",
 ]
