@@ -5,6 +5,10 @@ profiles), ADR-0013 (curated versus extracted knowledge) and ADR-0020
 (citation validation, terminology consistency and abstention).
 """
 
+from rag_foundry.generation.parsing import (
+    AnswerParseError,
+    StructuredAnswerParser,
+)
 from rag_foundry.generation.formatting import (
     ANSWER_JSON_SCHEMA,
     DEFAULT_SYSTEM_INSTRUCTIONS,
@@ -69,6 +73,7 @@ __all__ = [
     "ANSWER_JSON_SCHEMA",
     "AnswerClaim",
     "AnswerDecision",
+    "AnswerParseError",
     "assertion_origin",
     "ChatMessage",
     "ChatProvider",
@@ -110,5 +115,6 @@ __all__ = [
     "RemoteModelNotPermittedError",
     "scripted_provider_factory",
     "ScriptedChatProvider",
+    "StructuredAnswerParser",
     "UnapprovedModelProfileError",
 ]
