@@ -24,9 +24,9 @@
 - [x] Task: Implement `EvidenceFormatter` with stable evidence ids and curated/extracted labelling 6b8f4d7
   - [x] Write failing tests in `tests/test_evidence_formatter.py` covering deterministic `E1..En` ids, document/curated/extracted labelling from `EvidenceItem` and `SemanticAssertion` inputs, exclusion of rejected/superseded/invalid assertions, `curated_only` filtering, character budget truncation, and prompt policy rendering
   - [x] Implement `src/rag_foundry/generation/formatting.py`
-- [ ] Task: Implement `StructuredAnswerParser`
-  - [ ] Write failing tests in `tests/test_answer_parser.py` covering strict JSON, fenced JSON, missing/extra fields, non-list evidence ids, empty claims, and typed `AnswerParseError` on malformed output
-  - [ ] Implement `src/rag_foundry/generation/parsing.py`
+- [x] Task: Implement `StructuredAnswerParser` b5111dd
+  - [x] Write failing tests in `tests/test_answer_parser.py` covering strict JSON, fenced JSON, missing/extra fields, non-list evidence ids, empty claims, and typed `AnswerParseError` on malformed output
+  - [x] Implement `src/rag_foundry/generation/parsing.py`
 - [ ] Task: Phase Verification & Checkpoint (Refer to workflow.md)
 
 ## Phase 3: Citation Validation, Terminology Consistency & Sufficiency (ADR-0020)
